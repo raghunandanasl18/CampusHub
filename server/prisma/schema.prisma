@@ -1,0 +1,368 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  STUDENT
+  CR
+  FACULTY
+  TIMETABLE_COMMITTEE
+  HOD
+  ADMIN
+}
+
+enum SubjectType {
+  THEORY
+  LAB
+  PROJECT
+  ACTIVITY
+}
+
+enum TimetableStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum SuggestionStatus {
+  NEW
+  UNDER_REVIEW
+  ACCEPTED
+  DONE
+  DECLINED
+}
+
+enum ComplaintCategory {
+  ACADEMIC
+  FACILITY
+  FACULTY_CONDUCT
+  HARASSMENT
+  RAGGING
+  OTHER
+}
+
+enum ComplaintSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ComplaintStatus {
+  RECEIVED
+  IN_REVIEW
+  ACTION_TAKEN
+  CLOSED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  usn          String?  @unique
+  name         String
+  passwordHash String
+  role         Role     @default(STUDENT)
+  department   String   @default("CSE")
+  avatarUrl    String?
+  sectionId    String?
+  section      Section? @relation(fields: [sectionId], references: [id])
+
+  sentMessages      ChatMessage[]
+  suggestions       Suggestion[]
+  upvotes           SuggestionUpvote[]
+  namedComplaints   Complaint[]
+  createdTimetables TimetableVersion[] @relation("EditorTimetables")
+  changeLogs        TimetableChangeLog[]
+  notifications     Notification[]
+  chatMemberships   ChatMember[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AcademicTerm {
+  id        String    @id @default(uuid())
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean   @default(true)
+  sections  Section[]
+}
+
+model Section {
+  id           String             @id @default(uuid())
+  branch       String             @default("CSE")
+  semester     Int
+  division     String
+  subDivision  String?
+  classRoom    String
+  classTeacher String
+  termId       String
+  term         AcademicTerm       @relation(fields: [termId], references: [id])
+  students     User[]
+  timetables   TimetableVersion[]
+  channels     ChatChannel[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branch, semester, division, subDivision, termId])
+}
+
+model Subject {
+  id             String          @id @default(uuid())
+  code           String          @unique
+  name           String
+  shortName      String
+  type           SubjectType     @default(THEORY)
+  periodsPerWeek Int             @default(4)
+  timetableSlots TimetableSlot[]
+  channels       ChatChannel[]
+}
+
+model FacultyProfile {
+  id            String          @id @default(uuid())
+  name          String
+  designation   String          @default("Assistant Professor")
+  department    String          @default("CSE")
+  email         String?         @unique
+  userId        String?         @unique
+  maxWeeklyLoad Int             @default(18)
+  timetableSlots TimetableSlot[] @relation("TheoryFaculty")
+  slotBatches   SlotBatchFaculty[]
+  complaints    Complaint[]
+}
+
+model Room {
+  id         String          @id @default(uuid())
+  roomNumber String          @unique
+  name       String
+  type       String          @default("CLASSROOM")
+  capacity   Int             @default(70)
+  timetableSlots TimetableSlot[]
+  slotBatches SlotBatch[]
+}
+
+model PeriodDefinition {
+  id           Int     @id @default(autoincrement())
+  periodNumber Int
+  label        String
+  startTime    String
+  endTime      String
+  isBreak      Boolean @default(false)
+  breakLabel   String?
+  sortOrder    Int
+
+  @@unique([periodNumber])
+}
+
+model TimetableVersion {
+  id            String             @id @default(uuid())
+  sectionId     String
+  section       Section            @relation(fields: [sectionId], references: [id])
+  versionNumber Int                @default(1)
+  status        TimetableStatus    @default(DRAFT)
+  effectiveDate DateTime
+  editorId      String
+  editor        User               @relation("EditorTimetables", fields: [editorId], references: [id])
+  slots         TimetableSlot[]
+  changeLogs    TimetableChangeLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TimetableSlot {
+  id                 String           @id @default(uuid())
+  timetableVersionId String
+  timetableVersion   TimetableVersion @relation(fields: [timetableVersionId], references: [id], onDelete: Cascade)
+  dayOfWeek          Int
+  startPeriod        Int
+  periodSpan         Int              @default(1)
+  subjectId          String?
+  subject            Subject?         @relation(fields: [subjectId], references: [id])
+  activityName       String?
+  facultyId          String?
+  faculty            FacultyProfile?  @relation("TheoryFaculty", fields: [facultyId], references: [id])
+  roomId             String?
+  room               Room?            @relation(fields: [roomId], references: [id])
+  isBatchSplit       Boolean          @default(false)
+  batches            SlotBatch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SlotBatch {
+  id          String              @id @default(uuid())
+  slotId      String
+  slot        TimetableSlot       @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  batchNumber Int
+  batchLabel  String
+  roomId      String?
+  room        Room?               @relation(fields: [roomId], references: [id])
+  faculty     SlotBatchFaculty[]
+}
+
+model SlotBatchFaculty {
+  id        String         @id @default(uuid())
+  batchId   String
+  batch     SlotBatch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  facultyId String
+  faculty   FacultyProfile @relation(fields: [facultyId], references: [id])
+
+  @@unique([batchId, facultyId])
+}
+
+model TimetableChangeLog {
+  id                 String           @id @default(uuid())
+  timetableVersionId String
+  timetableVersion   TimetableVersion @relation(fields: [timetableVersionId], references: [id])
+  changedById        String
+  changedBy          User             @relation(fields: [changedById], references: [id])
+  changeSummary      String
+  diffJson           Json
+  createdAt          DateTime         @default(now())
+}
+
+model ChatChannel {
+  id        String        @id @default(uuid())
+  name      String
+  type      String
+  sectionId String?
+  section   Section?      @relation(fields: [sectionId], references: [id])
+  subjectId String?
+  subject   Subject?      @relation(fields: [subjectId], references: [id])
+  members   ChatMember[]
+  messages  ChatMessage[]
+  files     SharedFile[]
+  createdAt DateTime      @default(now())
+}
+
+model ChatMember {
+  id         String      @id @default(uuid())
+  channelId  String
+  channel    ChatChannel @relation(fields: [channelId], references: [id])
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  lastReadAt DateTime    @default(now())
+
+  @@unique([channelId, userId])
+}
+
+model ChatMessage {
+  id          String        @id @default(uuid())
+  channelId   String
+  channel     ChatChannel   @relation(fields: [channelId], references: [id])
+  senderId    String
+  sender      User          @relation(fields: [senderId], references: [id])
+  content     String
+  isPinned    Boolean       @default(false)
+  replyToId   String?
+  replyTo     ChatMessage?  @relation("Replies", fields: [replyToId], references: [id])
+  replies     ChatMessage[] @relation("Replies")
+  attachments SharedFile[]
+  isReported  Boolean       @default(false)
+  isDeleted   Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+}
+
+model SharedFile {
+  id           String       @id @default(uuid())
+  channelId    String
+  channel      ChatChannel  @relation(fields: [channelId], references: [id])
+  messageId    String?
+  message      ChatMessage? @relation(fields: [messageId], references: [id])
+  originalName String
+  storedName   String
+  mimeType     String
+  fileSize     Int
+  uploaderId   String
+  isPinned     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+}
+
+model Suggestion {
+  id          String             @id @default(uuid())
+  category    String
+  title       String
+  description String
+  isAnonymous Boolean            @default(false)
+  authorId    String?
+  author      User?              @relation(fields: [authorId], references: [id])
+  status      SuggestionStatus   @default(NEW)
+  staffReply  String?
+  repliedAt   DateTime?
+  upvotes     SuggestionUpvote[]
+  attachmentUrl String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+model SuggestionUpvote {
+  id           String     @id @default(uuid())
+  suggestionId String
+  suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@unique([suggestionId, userId])
+}
+
+model Complaint {
+  id               String            @id @default(uuid())
+  trackingCodeHash String            @unique
+  category         ComplaintCategory
+  severity         ComplaintSeverity
+  title            String
+  description      String
+  status           ComplaintStatus   @default(RECEIVED)
+  internalNotes    String?
+  targetRole       String            @default("HOD")
+  targetFacultyId  String?
+  targetFaculty    FacultyProfile?   @relation(fields: [targetFacultyId], references: [id])
+  isAnonymous      Boolean           @default(false)
+  authorId         String?
+  author           User?             @relation(fields: [authorId], references: [id])
+  messages         ComplaintMessage[]
+  attachments      ComplaintFile[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model ComplaintMessage {
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  senderRole  String
+  message     String
+  createdAt   DateTime  @default(now())
+}
+
+model ComplaintFile {
+  id           String    @id @default(uuid())
+  complaintId  String
+  complaint    Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  originalName String
+  storedName   String
+  mimeType     String
+  fileSize     Int
+  createdAt    DateTime  @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}

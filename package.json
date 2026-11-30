@@ -1,0 +1,17 @@
+{
+  "name": "campushub",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n server,client -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "db:migrate": "npm run db:migrate --prefix server",
+    "db:seed": "npm run db:seed --prefix server",
+    "db:reset": "npm run db:reset --prefix server",
+    "test": "npm run test --prefix server && npm run test --prefix client",
+    "setup": "docker compose up -d && sleep 3 && cd server && npx prisma migrate dev --name init && npx prisma db seed && cd .."
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
