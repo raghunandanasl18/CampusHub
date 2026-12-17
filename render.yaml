@@ -2,10 +2,11 @@ services:
   - type: web
     name: campushub-bmsit
     runtime: node
+    region: singapore
     plan: free
     healthCheckPath: /api/health
-    buildCommand: npm install --include=dev && npm install --prefix server --include=dev && npm install --prefix client --include=dev && npx --prefix server prisma generate && npm run build
-    startCommand: npx --prefix server prisma migrate deploy && node server/dist/server.js
+    buildCommand: npm install --include=dev && npm install --prefix server --include=dev && npm install --prefix client --include=dev && npm --prefix server run db:generate && npm run build
+    startCommand: npm --prefix server run db:migrate:deploy && npm --prefix server run db:seed:once && node server/dist/server.js
     envVars:
       - key: NODE_ENV
         value: production
