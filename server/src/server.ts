@@ -1,5 +1,7 @@
 import express from 'express';
 import { createServer } from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { Server as SocketIOServer } from 'socket.io';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -14,12 +16,18 @@ import suggestionsRoutes from './modules/suggestions/suggestions.routes.js';
 import complaintsRoutes from './modules/complaints/complaints.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const allowedOrigins = [env.CLIENT_URL, process.env.RENDER_EXTERNAL_URL].filter(
+  (origin): origin is string => Boolean(origin)
+);
+
 const app = express();
+app.set('trust proxy', 1);
 const httpServer = createServer(app);
 
 export const io = new SocketIOServer(httpServer, {
   cors: {
-    origin: env.CLIENT_URL,
+    origin: allowedOrigins,
     credentials: true,
   },
 });
@@ -40,8 +48,8 @@ io.on('connection', (socket) => {
 });
 
 // Middleware
-app.use(helmet());
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -65,6 +73,19 @@ app.use('/api/complaints', complaintsRoutes);
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// Serve built client SPA in production (single-origin deployment)
+if (env.NODE_ENV === 'production') {
+  const clientDistDir = path.resolve(__dirname, '../../client/dist');
+  app.use(express.static(clientDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(clientDistDir, 'index.html'));
+  });
+}
 
 // Error handler
 app.use(errorHandler);

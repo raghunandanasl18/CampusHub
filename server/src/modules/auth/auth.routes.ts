@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Request, Router } from 'express';
 import bcrypt from 'bcrypt';
 import { prisma } from '../../lib/prisma.js';
 import { loginSchema, registerSchema } from './auth.schema.js';
@@ -7,13 +7,16 @@ import { authorize } from '../../middleware/rbac.js';
 
 const router = Router();
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: false, // localhost
-  sameSite: 'lax' as const,
-  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  path: '/',
-};
+function getCookieOptions(req: Request) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' && isHttps,
+    sameSite: 'lax' as const,
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    path: '/',
+  };
+}
 
 router.post('/login', async (req, res, next) => {
   try {
@@ -34,7 +37,7 @@ router.post('/login', async (req, res, next) => {
       return;
     }
     const token = generateToken({ id: user.id, email: user.email, role: user.role, name: user.name });
-    res.cookie('campushub_token', token, COOKIE_OPTIONS);
+    res.cookie('campushub_token', token, getCookieOptions(req));
     res.json({
       user: {
         id: user.id,
@@ -75,7 +78,7 @@ router.post('/register', async (req, res, next) => {
       include: { section: true },
     });
     const token = generateToken({ id: user.id, email: user.email, role: user.role, name: user.name });
-    res.cookie('campushub_token', token, COOKIE_OPTIONS);
+    res.cookie('campushub_token', token, getCookieOptions(req));
     res.status(201).json({
       user: {
         id: user.id,
@@ -92,8 +95,9 @@ router.post('/register', async (req, res, next) => {
   }
 });
 
-router.post('/logout', (_req, res) => {
-  res.clearCookie('campushub_token', { path: '/' });
+router.post('/logout', (req, res) => {
+  const { maxAge: _maxAge, ...clearOpts } = getCookieOptions(req);
+  res.clearCookie('campushub_token', clearOpts);
   res.json({ message: 'Logged out' });
 });
 
